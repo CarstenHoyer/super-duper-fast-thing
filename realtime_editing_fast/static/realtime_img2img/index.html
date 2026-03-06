@@ -198,6 +198,7 @@
         <select id="source-mode">
           <option value="webcam">Webcam</option>
           <option value="screen">Screen</option>
+          <option value="file">Video File (test.mp4)</option>
         </select>
         <input id="seed" type="number" value="0" step="1" />
         <button id="load-btn">Load Model</button>
@@ -305,19 +306,27 @@
     async function startInputStream() {
       stopInputStream();
       const mode = sourceModeEl.value;
-      if (mode === "screen") {
+      if (mode === "file") {
+        videoEl.srcObject = null;
+        videoEl.src = "/test.mp4";
+        videoEl.loop = true;
+        videoEl.muted = true;
+        await videoEl.play();
+      } else if (mode === "screen") {
         stream = await navigator.mediaDevices.getDisplayMedia({
           video: { frameRate: { ideal: 15, max: 30 } },
           audio: false,
         });
+        videoEl.srcObject = stream;
+        await videoEl.play();
       } else {
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: "user", frameRate: { ideal: 15, max: 30 } },
           audio: false,
         });
+        videoEl.srcObject = stream;
+        await videoEl.play();
       }
-      videoEl.srcObject = stream;
-      await videoEl.play();
     }
 
     function stopInputStream() {
@@ -326,6 +335,8 @@
       }
       stream = null;
       videoEl.srcObject = null;
+      videoEl.removeAttribute("src");
+      videoEl.loop = false;
     }
 
     function captureCurrentFrameDataUrl() {
