@@ -247,11 +247,14 @@
 
     let stream = null;
     let running = false;
-    let inFlight = false;
+    let inFlight = 0;
+    let maxInFlight = 3;
     let frameCount = 0;
     let loopTimer = null;
     let lastLoopTs = null;
     let emaFps = null;
+    let latestResponseSeq = 0;
+    let sendSeq = 0;
 
     function setStatus(text, isError = false) {
       statusEl.textContent = text;
@@ -337,13 +340,13 @@
     }
 
     async function inferOneFrame() {
-      if (!running || inFlight) return;
+      if (!running || inFlight >= maxInFlight) return;
 
       const imageDataUrl = captureCurrentFrameDataUrl();
       if (!imageDataUrl) return;
 
-      inFlight = true;
-      const t0 = performance.now();
+      const seq = ++sendSeq;
+      inFlight++;
       try {
         const res = await fetch("/api/predict", {
           method: "POST",
@@ -359,22 +362,27 @@
         }
 
         const data = await res.json();
-        outputEl.src = `data:image/jpeg;base64,${data.base64_image}`;
 
-        frameCount += 1;
-        const now = performance.now();
-        if (lastLoopTs != null) {
-          const inst = 1000 / Math.max(1, now - lastLoopTs);
-          emaFps = emaFps == null ? inst : (0.3 * inst + 0.7 * emaFps);
+        // Only display if this is the newest response (drop stale ones)
+        if (seq > latestResponseSeq) {
+          latestResponseSeq = seq;
+          outputEl.src = `data:image/jpeg;base64,${data.base64_image}`;
+
+          frameCount += 1;
+          const now = performance.now();
+          if (lastLoopTs != null) {
+            const inst = 1000 / Math.max(1, now - lastLoopTs);
+            emaFps = emaFps == null ? inst : (0.3 * inst + 0.7 * emaFps);
+          }
+          lastLoopTs = now;
+          const inferFps = 1000 / Math.max(1e-6, Number(data.total_ms));
+          setStats(data.total_ms, inferFps, emaFps, frameCount);
+          setStatus(`Running... req=${data.request_tag} total=${data.total_ms.toFixed(1)}ms inflight=${inFlight}`);
         }
-        lastLoopTs = now;
-        const inferFps = 1000 / Math.max(1e-6, Number(data.total_ms));
-        setStats(data.total_ms, inferFps, emaFps, frameCount);
-        setStatus(`Running... req=${data.request_tag} total=${data.total_ms.toFixed(1)}ms`);
       } catch (err) {
         setStatus(`Inference failed: ${err}`, true);
       } finally {
-        inFlight = false;
+        inFlight--;
       }
     }
 
@@ -393,6 +401,9 @@
         frameCount = 0;
         lastLoopTs = null;
         emaFps = null;
+        latestResponseSeq = 0;
+        sendSeq = 0;
+        inFlight = 0;
         setStats(null, null, null, 0);
         startBtn.disabled = true;
         stopBtn.disabled = false;
@@ -406,7 +417,7 @@
 
     function stop() {
       running = false;
-      inFlight = false;
+      inFlight = 0;
       if (loopTimer) {
         window.clearInterval(loopTimer);
         loopTimer = null;
